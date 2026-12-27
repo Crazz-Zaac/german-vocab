@@ -6,7 +6,7 @@ import { headword, newWord, PRONOUNS, splitArticle, wordKey, type Word } from '.
 import { isDue, review } from '../shared/srs';
 import { enrich, extract, shrink } from './api';
 import { toCsv } from './backup';
-import { accessToken, prepare, signIn, signOut } from './google';
+import { accessToken, prepare, renew, returnFromGoogle, signInOnPage, signOut } from './google';
 import { icon } from './icons';
 import { calendarUrl, DEFAULT_NOTE, icsFile, type Frequency } from './reminder';
 import { sampleScan, sampleWords } from './sample';
@@ -62,13 +62,22 @@ function download(name: string, content: string, mime: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+/** Carries unsaved words across the trip to Google and back. */
+let leaving = false;
+function keepDrafts() { leaving = true; if (drafts.length) sessionStorage.setItem('drafts', JSON.stringify(drafts)); }
+function restoreDrafts() {
+  try { drafts = JSON.parse(sessionStorage.getItem('drafts') ?? '[]'); } catch { drafts = []; }
+  sessionStorage.removeItem('drafts');
+}
+
 function reconnect(): Promise<boolean> {
   return new Promise((resolve) => {
     let ok = false;
-    const d = dialog('Reconnect to Google', '<p>Google signs apps out after about an hour. Nothing you typed is lost.</p><p class="error" role="alert"></p>',
+    const d = dialog('Reconnect to Google', '<p>Google signs apps out after about an hour. Nothing you typed is lost.</p><p class="error" role="alert"></p><button type="button" data-d="page" hidden>Sign in on a full page instead</button>',
       '<button type="button" class="quiet" data-d="close">Not now</button><button type="button" class="primary" data-d="yes">Reconnect</button>', 'narrow');
     d.addEventListener('close', () => resolve(ok));
-    onAct(d, 'yes', () => signIn().then(() => { ok = true; d.close(); }, (err) => { d.querySelector('.error')!.textContent = err.message; }));
+    onAct(d, 'yes', () => renew().then(() => { ok = true; d.close(); }, (err) => { d.querySelector('.error')!.textContent = err.message; d.querySelector<HTMLElement>('[data-d=page]')!.hidden = false; }));
+    onAct(d, 'page', () => { keepDrafts(); signInOnPage(APP_URL); });
   });
 }
 
@@ -350,7 +359,7 @@ function answer(kind: 'again' | 'got') {
 const move = (to: number) => { at = to; flipped = false; refresh(); };
 
 const actions: Record<string, (el: HTMLElement) => void> = {
-  signin: () => { const p = signIn(); void attempt(async () => { await p; await openStore(new DriveStore(accessToken)); }, 'Opening your words…'); },
+  signin: () => signInOnPage(APP_URL),
   demo: () => { demo = true; void attempt(() => openStore(new DemoStore(sampleWords())), 'Opening…'); },
   signout: () => {
     if (drafts.length && !confirm('You have unsaved words. Leave anyway?')) return;
@@ -422,7 +431,17 @@ document.addEventListener('keydown', (e) => {
   if (e.key === '1') answer('again');
   if (e.key === '2') answer('got');
 });
-addEventListener('beforeunload', (e) => { if (drafts.length) e.preventDefault(); });
+addEventListener('beforeunload', (e) => { if (drafts.length && !leaving) e.preventDefault(); });
+// Pressing Back from Google's page can revive this one from memory.
+addEventListener('pageshow', () => { leaving = false; });
 
-render();
-prepare().then((ok) => { googleReady = ok; if (!store) render(); }, (e) => toast(e.message, true));
+const back = returnFromGoogle();
+if (back === 'signed-in') {
+  // Kept ready in case renewing is needed later; opening the words does not wait for it.
+  void prepare().then((ok) => { googleReady = ok; if (!store && !busy) render(); });
+  void attempt(async () => { await openStore(new DriveStore(accessToken)); restoreDrafts(); }, 'Opening your words…');
+} else {
+  if (back !== 'none') toast(back.error, true);
+  render();
+  void prepare().then((ok) => { googleReady = ok; if (!store) render(); });
+}

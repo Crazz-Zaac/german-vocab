@@ -16,7 +16,7 @@ Live at **https://rabinbk.com.np/german-vocab/**
 
 1. **Photo reading:** `npm install`, `npx wrangler login`, `npm run deploy:api`. In the Cloudflare dashboard, add the variable `ALLOWED_EMAILS` to the Worker: the Google addresses that may use photo reading, separated by commas.
 2. **App:** put the Worker's address in `.env.production` as `VITE_API_URL=https://...workers.dev` and push.
-3. **Google sign-in:** in the [Google Cloud console](https://console.cloud.google.com), create a project and enable the **Google Drive API** and **Google Sheets API**. Set up the consent screen (External) with the scopes `openid`, `userinfo.email` and `drive.file`, and add each user as a test user. Create a **Web application** client with `https://rabinbk.com.np` as an authorised JavaScript origin. Put its client ID in `wrangler.jsonc` and push. No client secret is needed.
+3. **Google sign-in:** in the [Google Cloud console](https://console.cloud.google.com), create a project and enable the **Google Drive API** and **Google Sheets API**. Set up the consent screen (External) with the scopes `openid`, `userinfo.email` and `drive.file`, and add each user as a test user. Create a **Web application** client with `https://rabinbk.com.np` as an authorised JavaScript origin and `https://rabinbk.com.np/german-vocab/` as an authorised redirect URI. Put its client ID in `wrangler.jsonc` and push. No client secret is needed.
 
 ## Good to know
 

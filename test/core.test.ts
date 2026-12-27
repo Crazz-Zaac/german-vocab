@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cleanDetails, cleanPairs, headword, newWord, parseAiJson, wordKey } from '../src/shared/words';
 import { isDue, review } from '../src/shared/srs';
+import { readReturn } from '../src/client/google';
 import { toCsv } from '../src/client/backup';
 import { calendarUrl, icsFile } from '../src/client/reminder';
 
@@ -22,6 +23,15 @@ describe('AI replies', () => {
   });
   it('treats composed and decomposed umlauts as one word', () => expect(wordKey('Pru\u0308fung')).toBe(wordKey('die Prüfung')));
   it('splits the article off', () => expect(headword(newWord({ german: 'die Prüfung' }))).toBe('die Prüfung'));
+});
+
+describe('coming back from Google', () => {
+  const scope = 'email openid https://www.googleapis.com/auth/drive.file';
+  const hash = (o: object) => '#' + new URLSearchParams({ state: 's', access_token: 't', scope, ...o });
+  it('accepts our own sign-in', () => expect(readReturn(hash({}), 's')).toEqual({ token: 't' }));
+  it('ignores an ordinary visit', () => expect(readReturn('#top', null)).toBeNull());
+  it.each([['someone else started it', {}, 'other'], ['nothing was started', {}, null], ['cancelled', { error: 'access_denied' }, 's'], ['Drive not ticked', { scope: 'email openid' }, 's']])(
+    'refuses when %s', (_n, o, expected) => expect(readReturn(hash(o), expected)).toHaveProperty('error'));
 });
 
 describe('backup file', () => {
