@@ -213,18 +213,21 @@ function mainView(): string {
     <div id="results">${results_()}</div>`;
 }
 
+const isDark = () => document.documentElement.dataset.theme === 'dark';
+const themeButton = () => `<button class="theme" data-do="theme" title="${isDark() ? 'Light' : 'Dark'} background">${icon(isDark() ? 'sun' : 'moon')}<span>${isDark() ? 'Light' : 'Dark'}</span></button>`;
+
 const logo = `<span class="logo">${icon('book')}</span>`;
 
 function render() {
   if (!store) {
-    app.innerHTML = `<div class="flag"></div><main class="welcome"><div class="brand">${logo} WortWelt</div><h1>Learn the words on your page</h1>
+    app.innerHTML = `<div class="flag"></div><main class="welcome">${themeButton()}<div class="brand">${logo} WortWelt</div><h1>Learn the words on your page</h1>
       <p class="lead">Photograph a German word list. Get flip cards with German, English and Nepali meanings.</p>
       <div class="row"><button class="primary" data-do="signin" ${googleReady && !busy ? '' : 'disabled'}>${busy || 'Continue with Google'}</button><button data-do="demo">Try the demo</button></div>
       <p class="muted">${googleReady ? 'Your words are saved in a sheet in your own Google Drive. The app can only see files it creates.' : 'Google sign-in is not set up or could not be reached. You can still try the demo.'} <a href="privacy.html">Privacy</a></p></main>`;
     return;
   }
   app.innerHTML = `<div class="flag"></div><header><div><div class="brand">${logo} <span>WortWelt</span></div><span class="sync ${demo ? 'demo' : ''}">${demo ? 'Demo' : 'Saved to Drive'}</span>
-      <nav><button data-do="reminders">${icon('bell')}<span>Reminders</span></button><button data-do="backup">${icon('save')}<span>Backup</span></button><button data-do="signout">${icon('out')}<span>${demo ? 'Leave demo' : 'Sign out'}</span></button></nav></div></header>
+      <nav>${themeButton()}<button data-do="reminders">${icon('bell')}<span>Reminders</span></button><button data-do="backup">${icon('save')}<span>Backup</span></button><button data-do="signout">${icon('out')}<span>${demo ? 'Leave demo' : 'Sign out'}</span></button></nav></div></header>
     <main class="${view}">${busy ? `<section class="blank" role="status"><div class="spin"></div><p>${esc(busy)}</p></section>` : drafts.length ? reviewView() : mainView()}</main>`;
 }
 
@@ -364,6 +367,13 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   signout: () => {
     if (drafts.length && !confirm('You have unsaved words. Leave anyway?')) return;
     signOut(); store = null; demo = false; words = []; drafts = []; query = ''; type = status = 'all'; render();
+  },
+  theme: () => {
+    if (isDark()) delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = 'dark';
+    try { localStorage.setItem('theme', isDark() ? 'dark' : 'light'); } catch { /* optional */ }
+    // Only the buttons change, so nothing being typed or read is redrawn.
+    document.querySelectorAll('.theme').forEach((b) => { b.outerHTML = themeButton(); });
+    $('.theme')?.focus();
   },
   scan: () => scanDialog(), manual: () => editDialog(newWord({ german: '', checked: true, type: 'noun' }), true),
   reminders: remindersDialog, backup: backupDialog,
