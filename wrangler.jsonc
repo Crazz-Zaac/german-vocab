@@ -7,7 +7,7 @@
   "ai": { "binding": "AI" },
   "vars": {
     // From Google Cloud > Clients. Public by design, not a secret.
-    "GOOGLE_CLIENT_ID": "",
+    "GOOGLE_CLIENT_ID": "413856336465-clfl6318l9vpam98ihmlekemrq8ps85p.apps.googleusercontent.com",
     "ALLOWED_ORIGINS": "https://rabinbk.com.np,https://www.rabinbk.com.np",
     "AI_MODEL": "@cf/google/gemma-4-26b-a4b-it"
     // ALLOWED_EMAILS (who may use photo reading) is a private setting in the
