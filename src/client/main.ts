@@ -3,6 +3,7 @@ import '@fontsource/noto-sans-devanagari/400.css';
 import '@fontsource/noto-sans-devanagari/600.css';
 import './style.css';
 import { headword, newWord, PRONOUNS, splitArticle, wordKey, type Word } from '../shared/words';
+import { activeFilters, ADDED, ALL, arrange, SORTS, STATUSES, TYPES, type Choice } from '../shared/arrange';
 import { isDue, review } from '../shared/srs';
 import { enrich, extract, shrink } from './api';
 import { toCsv } from './backup';
@@ -26,7 +27,9 @@ let demo = false, googleReady = false;
 let view: View = 'list';
 let words: Word[] = [];
 let drafts: Draft[] = [];
-let query = '', type = 'all', status = 'all';
+let choice: Choice = { ...ALL, sort: 'newest' };
+try { choice.sort = localStorage.getItem('sort') ?? 'newest'; } catch { /* storage can be blocked */ }
+let showFilters = false;
 let deck: string[] = [], at = 0, flipped = false, hint = true;
 let results = new Map<string, 'again' | 'got'>();
 let busy = '';
@@ -147,18 +150,15 @@ function tidy(w: Word): Word {
 
 /* ---------- views ---------- */
 
-function shown(): Word[] {
-  const q = query.normalize('NFC').toLocaleLowerCase('de').trim();
-  return words.filter((w) => (type === 'all' || w.type === type) &&
-    (status === 'all' || (status === 'unchecked' ? !w.checked : (status === 'due') === isDue(w))) &&
-    (!q || [headword(w), w.de, w.en, w.ne].some((s) => s.toLocaleLowerCase('de').includes(q)))).reverse();
-}
+const shown = (): Word[] => arrange(words, choice);
+
+const NO_MATCH = '<section class="blank"><h2>No words match</h2><p>Try a different search or filter.</p><button data-do="clear">Clear search and filters</button></section>';
 
 function results_(): string {
   if (!words.length) return `<section class="blank"><h2>No words yet</h2><p>Take a photo of a word list, or add a word yourself.</p></section>`;
   if (view === 'flip') return flipView();
   const list = shown();
-  if (!list.length) return '<section class="blank"><h2>No words match</h2><p>Change the search or the filters.</p></section>';
+  if (!list.length) return NO_MATCH;
   if (view === 'cards') return `<div class="grid">${list.map((w) => `<article class="panel"><div class="top"><h3>${term(w)}</h3>${tools(w)}</div>${meanings(w)}
       ${w.type === 'noun' && w.plural ? `<p class="line"><b>Plural:</b> <span lang="de">die ${esc(w.plural)}</span></p>` : ''}
       ${w.type === 'verb' && (w.present || w.participle) ? `<details class="verb"><summary>Verb forms${perfect(w) ? ` (${esc(perfect(w))})` : ''}</summary>${verbForms(w)}</details>` : ''}
@@ -168,7 +168,7 @@ function results_(): string {
 }
 
 function flipView(): string {
-  if (!deck.length) return '<section class="blank"><h2>No cards here</h2><p>Change the search or the filters.</p></section>';
+  if (!deck.length) return NO_MATCH;
   if (at >= deck.length) {
     const again = deck.filter((id) => results.get(id) === 'again').length;
     const got = deck.filter((id) => results.get(id) === 'got').length;
@@ -201,15 +201,19 @@ function stats(): string {
   return `<b>${words.length}</b> word${words.length === 1 ? '' : 's'} <i>•</i> <span class="ok"><b>${words.length - due}</b> learned</span> <i>•</i> <span class="due"><b>${due}</b> to practise</span>`;
 }
 
+const countLabel = () => { const n = activeFilters(choice); return n ? `Sort and filter (${n})` : 'Sort and filter'; };
+const shownLabel = () => (choice.query.trim() || activeFilters(choice)) && words.length ? `Showing ${shown().length} of ${words.length} words <button class="link" data-do="clear">Clear</button>` : '';
+
 function mainView(): string {
   const tab = (v: View, i: 'list' | 'grid' | 'layers', t: string) => `<button data-view="${v}" aria-pressed="${view === v}">${icon(i)} ${t}</button>`;
-  const opts = (sel: string, o: [string, string][]) => o.map(([v, t]) => `<option value="${v}" ${sel === v ? 'selected' : ''}>${t}</option>`).join('');
+  const pick = (k: 'type' | 'status' | 'added' | 'sort', label: string, o: [string, string][]) => `<select id="${k}" aria-label="${label}" class="${k !== 'sort' && choice[k] !== 'all' ? 'on' : ''}">${o.map(([v, t]) => `<option value="${v}" ${choice[k] === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
   return `<div class="title"><div><h1>My Vocabulary</h1><p class="stats" id="stats">${stats()}</p></div>
       <div class="row"><button class="primary" data-do="scan">${icon('camera')} Scan photo</button><button data-do="manual">${icon('plus')} Add word</button></div></div>
     <div class="panel toolbar"><div class="tabs" role="group" aria-label="View">${tab('list', 'list', 'List')}${tab('cards', 'grid', 'Cards')}${tab('flip', 'layers', 'Flip cards')}</div>
-      <label class="search">${icon('search')}<input type="search" id="q" placeholder="German, English, नेपाली" aria-label="Search words" value="${esc(query)}"></label>
-      <select id="type" aria-label="Type">${opts(type, [['all', 'All types'], ['noun', 'Nomen'], ['verb', 'Verben'], ['adjective', 'Adjektive'], ['other', 'Other']])}</select>
-      <select id="status" aria-label="Status">${opts(status, [['all', 'All status'], ['due', 'Needs practice'], ['learned', 'Learned'], ['unchecked', 'Unchecked']])}</select></div>
+      <label class="search">${icon('search')}<input type="search" id="q" placeholder="German, English, नेपाली" aria-label="Search words" value="${esc(choice.query)}"></label>
+      <button class="more" data-do="filters" aria-expanded="${showFilters}">${icon('filter')} <span id="count">${countLabel()}</span></button>
+      <div class="picks ${showFilters ? 'open' : ''}">${pick('type', 'Filter by type', TYPES)}${pick('status', 'Filter by status', STATUSES)}${pick('added', 'Filter by date added', ADDED)}<label class="sort">${icon('sort')}${pick('sort', 'Sort by', SORTS)}</label></div></div>
+    <p class="shown" id="shown">${shownLabel()}</p>
     <div id="results">${results_()}</div>`;
 }
 
@@ -235,6 +239,7 @@ function refresh() {
   const r = $('#results');
   if (!r) return render();
   r.innerHTML = results_(); $('#stats')!.innerHTML = stats();
+  $('#shown')!.innerHTML = shownLabel(); $('#count')!.textContent = countLabel();
 }
 
 function deal(ids = shown().map((w) => w.id)) { deck = ids; at = 0; flipped = false; results = new Map(); }
@@ -366,7 +371,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   demo: () => { demo = true; void attempt(() => openStore(new DemoStore(sampleWords())), 'Opening…'); },
   signout: () => {
     if (drafts.length && !confirm('You have unsaved words. Leave anyway?')) return;
-    signOut(); store = null; demo = false; words = []; drafts = []; query = ''; type = status = 'all'; render();
+    signOut(); store = null; demo = false; words = []; drafts = []; choice = { ...choice, ...ALL }; render();
   },
   theme: () => {
     if (isDark()) delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = 'dark';
@@ -375,6 +380,8 @@ const actions: Record<string, (el: HTMLElement) => void> = {
     document.querySelectorAll('.theme').forEach((b) => { b.outerHTML = themeButton(); });
     $('.theme')?.focus();
   },
+  filters: (el) => { showFilters = !showFilters; el.setAttribute('aria-expanded', String(showFilters)); $('.picks')!.classList.toggle('open', showFilters); },
+  clear: () => { choice = { ...choice, ...ALL }; if (view === 'flip') deal(); render(); },
   scan: () => scanDialog(), manual: () => editDialog(newWord({ german: '', checked: true, type: 'noun' }), true),
   reminders: remindersDialog, backup: backupDialog,
   edit: (el) => { const w = words.find((x) => x.id === el.dataset.id); if (w) editDialog(w, false); },
@@ -396,7 +403,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
     if (keep.some((w) => !w.german)) return toast('One word has no German text. Fill it in or untick it.', true);
     void attempt(async () => {
       await withGoogle(() => store!.add(keep));
-      words = [...words, ...keep]; drafts = []; query = ''; type = status = 'all'; if (view === 'flip') deal();
+      words = [...words, ...keep]; drafts = []; choice = { ...choice, ...ALL }; if (view === 'flip') deal();
       toast(`Saved ${plural(keep.length, 'word')}`); scrollTo(0, 0);
     }, 'Saving…');
   },
@@ -414,8 +421,11 @@ app.addEventListener('click', (e) => {
 });
 app.addEventListener('input', (e) => {
   const el = e.target as HTMLInputElement;
-  if (['q', 'type', 'status'].includes(el.id)) {
-    if (el.id === 'q') query = el.value; else if (el.id === 'type') type = el.value; else status = el.value;
+  if (['q', 'type', 'status', 'added', 'sort'].includes(el.id)) {
+    const key = (el.id === 'q' ? 'query' : el.id) as keyof Choice;
+    choice[key] = el.value;
+    if (key === 'sort') { try { localStorage.setItem('sort', el.value); } catch { /* optional */ } }
+    else if (key !== 'query') el.classList.toggle('on', el.value !== 'all');
     if (view === 'flip') deal();
     return refresh();
   }
