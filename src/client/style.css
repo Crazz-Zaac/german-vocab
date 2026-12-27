@@ -89,3 +89,4 @@ dialog { width: min(670px, calc(100vw - 1.5rem)); max-height: calc(100dvh - 1.5r
   .fields .f-german, .fields .f-type, .fields .f-en, .fields .f-ne { grid-column: 1 / -1; } .savebar button { padding: .4rem .7rem; font-size: .92rem; white-space: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) { .face { animation: none; } }
+@media (max-width: 385px) { header .brand { font-size: 1.05rem; gap: .4rem; } header .logo { width: 34px; height: 34px; } header .sync { padding: .1rem .4rem; } nav button { width: 37px; } }
