@@ -211,7 +211,7 @@ function render() {
     app.innerHTML = `<div class="flag"></div><main class="welcome"><div class="brand">${logo} WortWelt</div><h1>Learn the words on your page</h1>
       <p class="lead">Photograph a German word list. Get flip cards with German, English and Nepali meanings.</p>
       <div class="row"><button class="primary" data-do="signin" ${googleReady && !busy ? '' : 'disabled'}>${busy || 'Continue with Google'}</button><button data-do="demo">Try the demo</button></div>
-      <p class="muted">${googleReady ? 'Your words are saved in a sheet in your own Google Drive. The app can only see files it creates.' : 'Google sign-in is not set up or could not be reached. You can still try the demo.'}</p></main>`;
+      <p class="muted">${googleReady ? 'Your words are saved in a sheet in your own Google Drive. The app can only see files it creates.' : 'Google sign-in is not set up or could not be reached. You can still try the demo.'} <a href="privacy.html">Privacy</a></p></main>`;
     return;
   }
   app.innerHTML = `<div class="flag"></div><header><div><div class="brand">${logo} <span>WortWelt</span></div><span class="sync ${demo ? 'demo' : ''}">${demo ? 'Demo' : 'Saved to Drive'}</span>
@@ -269,7 +269,7 @@ function scanDialog(start: File[] = []) {
   let files: File[] = [];
   const d = dialog('Scan photo', `<div class="pair tiles"><label class="tile up">${icon('upload')}<b>Upload image or screenshot</b><small>JPG, PNG, WebP. You can also paste.</small><input type="file" accept="image/*" multiple></label>
       <label class="tile cam">${icon('camera')}<b>Take photo</b><small>Opens your phone's camera</small><input type="file" accept="image/*" capture="environment"></label></div><div class="thumbs"></div>
-      <p class="muted">The photo is sent to Cloudflare's AI to be read. This app does not store it.</p>`,
+      <p class="muted">The photo is sent to Cloudflare's AI to be read. This app does not store it. <a href="privacy.html" target="_blank">Privacy</a></p>`,
     `<button type="button" class="quiet" data-d="close">Cancel</button><button type="button" class="primary" data-d="go" disabled>${icon('spark')} Read words</button>`);
   const add = (more: File[]) => {
     files = [...files, ...more.filter((f) => !f.type || f.type.startsWith('image/'))];

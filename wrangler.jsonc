@@ -6,12 +6,16 @@
   "workers_dev": true,
   "preview_urls": false,
   "ai": { "binding": "AI" },
+  // Counts each person's daily use, so one person cannot use up the shared AI allowance.
+  "durable_objects": { "bindings": [{ "name": "QUOTA", "class_name": "Quota" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Quota"] }],
   "vars": {
+    "OPEN_TO_EVERYONE": "true",
     // From Google Cloud > Clients. Public by design, not a secret.
     "GOOGLE_CLIENT_ID": "413856336465-clfl6318l9vpam98ihmlekemrq8ps85p.apps.googleusercontent.com",
     "ALLOWED_ORIGINS": "https://rabinbk.com.np,https://www.rabinbk.com.np",
     "AI_MODEL": "@cf/google/gemma-4-26b-a4b-it"
-    // ALLOWED_EMAILS (who may use photo reading) is a variable set in the
+    // ALLOWED_EMAILS (people without a daily limit) is a variable set in the
     // Cloudflare dashboard, so that addresses are not published here.
   },
   "keep_vars": true

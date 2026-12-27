@@ -1,6 +1,11 @@
 import { cleanDetails, cleanPairs, parseAiJson, text } from '../src/shared/words';
 
+interface QuotaStub { fetch(url: string): Promise<Response> }
+
 export interface Env {
+  /** "true" lets any Google account in, within DAILY limits. */
+  OPEN_TO_EVERYONE?: string;
+  QUOTA: { idFromName(name: string): unknown; get(id: any): QuotaStub };
   AI: { run(model: string, input: unknown): Promise<unknown> };
   GOOGLE_CLIENT_ID: string;
   ALLOWED_EMAILS: string;
@@ -10,6 +15,41 @@ export interface Env {
 
 const MAX_IMAGE = 3_000_000;
 const MAX_BATCH = 10;
+/** Per person and day. People in ALLOWED_EMAILS have no limit. */
+export const DAILY = { extract: 5, enrich: 30 } as const;
+type Kind = keyof typeof DAILY;
+
+interface Storage {
+  get<T>(key: string): Promise<T | undefined>;
+  put(key: string, value: unknown): Promise<void>;
+  setAlarm(time: number): Promise<void>;
+  deleteAll(): Promise<void>;
+}
+
+/** Counts one person's use for one day, then deletes itself. */
+export class Quota {
+  constructor(private state: { storage: Storage }) {}
+  async fetch(url: string | Request): Promise<Response> {
+    const kind = new URL(typeof url === 'string' ? url : url.url).searchParams.get('kind') as Kind;
+    const used = (await this.state.storage.get<number>(kind)) ?? 0;
+    if (used >= DAILY[kind]) return new Response(null, { status: 429 });
+    await this.state.storage.put(kind, used + 1);
+    await this.state.storage.setAlarm(Date.now() + 25 * 3600_000);
+    return new Response(null, { status: 204 });
+  }
+  alarm() { return this.state.storage.deleteAll(); }
+}
+
+async function countUse(env: Env, user: { sub: string; unlimited: boolean }, kind: Kind) {
+  if (user.unlimited) return;
+  const day = new Date().toISOString().slice(0, 10);
+  const res = await env.QUOTA.get(env.QUOTA.idFromName(`${user.sub}:${day}`)).fetch(`https://quota/?kind=${kind}`);
+  if (res.status === 429) {
+    throw new Refused(429, kind === 'extract'
+      ? `You have read ${DAILY.extract} photos today, which is the daily limit. You can still add words by hand. It resets at midnight UTC.`
+      : 'You have reached the daily limit for filling in details. You can still type them yourself. It resets at midnight UTC.');
+  }
+}
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 class Refused extends Error { constructor(readonly status: number, message: string) { super(message); } }
@@ -36,20 +76,22 @@ For each input entry return one item. Return only JSON:
 - "ne": short, natural Nepali meaning in Devanagari that fits that definition. Nepali, not Hindi.
 - "example": one short, natural German sentence (A2-B1 level) that uses the word in that sense.`;
 
-async function requireUser(req: Request, env: Env, http: typeof fetch) {
+async function requireUser(req: Request, env: Env, http: typeof fetch): Promise<{ sub: string; unlimited: boolean }> {
   const token = /^Bearer (.+)$/.exec(req.headers.get('authorization') ?? '')?.[1];
   if (!token) throw new Refused(401, 'Please sign in.');
   const res = await http('https://oauth2.googleapis.com/tokeninfo', {
     method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ access_token: token }).toString(),
   });
   if (!res.ok) throw new Refused(401, 'Your sign-in has expired.');
-  const info = await res.json() as { aud?: string; email?: string; email_verified?: string | boolean };
+  const info = await res.json() as { aud?: string; email?: string; email_verified?: string | boolean; sub?: string };
   if (!env.GOOGLE_CLIENT_ID || info.aud !== env.GOOGLE_CLIENT_ID) throw new Refused(401, 'This sign-in belongs to another app.');
   const allowed = (env.ALLOWED_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
   const email = String(info.email_verified) === 'true' ? info.email?.toLowerCase() : undefined;
-  if (!allowed.includes('*') && !(email && allowed.includes(email))) {
+  const listed = Boolean(email && allowed.includes(email));
+  if (!info.sub || !(listed || env.OPEN_TO_EVERYONE === 'true')) {
     throw new Refused(403, 'Photo reading is not switched on for your account. Ask the app owner to add your email.');
   }
+  return { sub: info.sub, unlimited: listed };
 }
 
 async function ask(env: Env, system: string, content: unknown, maxTokens: number) {
@@ -75,12 +117,13 @@ export async function handle(req: Request, env: Env, http: typeof fetch = (...a)
     if (pathname === '/api/config' && req.method === 'GET') return json({ clientId: env.GOOGLE_CLIENT_ID });
     if (req.method !== 'POST' || !['/api/extract', '/api/enrich'].includes(pathname)) throw new Refused(404, 'Not found.');
     if (Number(req.headers.get('content-length')) > MAX_IMAGE) throw new Refused(413, 'That photo is too large.');
-    await requireUser(req, env, http);
+    const user = await requireUser(req, env, http);
 
     if (pathname === '/api/extract') {
       const image = await req.text();
       if (image.length > MAX_IMAGE) throw new Refused(413, 'That photo is too large.');
       if (!image.startsWith('data:image/jpeg;base64,')) throw new Refused(400, 'Send a JPEG photo.');
+      await countUse(env, user, 'extract');
       const rows = await ask(env, EXTRACT, [
         { type: 'text', text: 'Transcribe this vocabulary list.' }, { type: 'image_url', image_url: { url: image } },
       ], 6000);
@@ -90,6 +133,7 @@ export async function handle(req: Request, env: Env, http: typeof fetch = (...a)
     const body = await req.json().catch(() => null) as { words?: unknown } | null;
     if (!Array.isArray(body?.words) || !body.words.length || body.words.length > MAX_BATCH) throw new Refused(400, `Send 1 to ${MAX_BATCH} words.`);
     const input = body.words.map((w: any, i) => ({ i, german: text(w?.german, 120), de: text(w?.de), en: text(w?.en) }));
+    await countUse(env, user, 'enrich');
     const rows = cleanDetails(await ask(env, ENRICH, JSON.stringify(input), 5000));
     return json({ items: rows.filter((r) => r.i < input.length) });
   } catch (e) {
